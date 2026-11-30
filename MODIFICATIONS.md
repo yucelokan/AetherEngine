@@ -1,11 +1,9 @@
 # Fork provenance and modification history
 
-Updated: 2026-11-26. Integration base: upstream 7.76.0
-(`506d3fc1467e6653320b1071b194c8c19420866f`, tag `7.76.0`). FFmpegBuild 3.19.2 (FFmpeg n8.1.3 and dav1d 1.5.5 unchanged).
+Updated: 2026-11-29. Integration base: upstream 7.77.0
+(`cda1e9757a96a8648e55f44fbff7995ab6644d23`, tag `7.77.0`). FFmpegBuild 3.19.3 (FFmpeg n8.1.3 and dav1d 1.5.5 unchanged).
 
-## Current differences
-
-One change, not offered upstream yet. Otherwise the source matches 7.76.0 exactly, and this file and
+One change, not offered upstream yet. Otherwise the source matches 7.77.0 exactly, and this file and
 `COPYING.GPL3` are the only other additions. Fixes made here are generic and go upstream as pull
 requests.
 
@@ -19,9 +17,9 @@ requests.
   `Tests/AetherEngineTests/Issue255BodyReserveTests.swift`, `docs/api.md`, `docs/source-map.md`,
   `CHANGELOG.md`.
 
-Not taken since 7.73.0: the one-line change to `.github/workflows/used-by-add.yml` (an
-upstream-only automation). The fork's push token has no `workflow` scope, so GitHub refuses a push that
-changes a workflow file; the fork keeps its copy of that file. Take it with the next integration once the
+Not taken since 7.73.0: the one-line changes to `.github/workflows/used-by-add.yml`,
+`claude-review.yml` and `claude-triage.yml` (upstream-only automation; the last two since 7.77.0). The fork's push token has no `workflow` scope, so GitHub refuses a push that
+changes a workflow file; the fork keeps its copy of those files. Take it with the next integration once the
 token allows it.
 
 Dropped in this integration: the fork's APAC encode pipeline test change (2026-11-12). Upstream fixed

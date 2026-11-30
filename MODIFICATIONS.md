@@ -1,9 +1,9 @@
 # Fork provenance and modification history
 
-Updated: 2026-11-29. Integration base: upstream 7.77.0
-(`cda1e9757a96a8648e55f44fbff7995ab6644d23`, tag `7.77.0`). FFmpegBuild 3.19.3 (FFmpeg n8.1.3 and dav1d 1.5.5 unchanged).
+Updated: 2026-12-01. Integration base: upstream 7.78.0
+(`be269bb8ce92bd983bb9210636accbbc88060b70`, tag `7.78.0`). FFmpegBuild 3.19.3 (FFmpeg n8.1.3 and dav1d 1.5.5 unchanged).
 
-One change, not offered upstream yet. Otherwise the source matches 7.77.0 exactly, and this file and
+One change, not offered upstream yet. Otherwise the source matches 7.78.0 exactly, and this file and
 `COPYING.GPL3` are the only other additions. Fixes made here are generic and go upstream as pull
 requests.
 

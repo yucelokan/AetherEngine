@@ -508,7 +508,20 @@ struct SourceFailureDiagnosticsTests {
     func liveConnectionFailure() async throws {
         let server = try #require(ScriptedOriginServer { _ in .init(status: 200, declaredLength: 0) })
         let url = URL(string: "http://127.0.0.1:\(server.port)/live/test.ts")!
+        let events = CorrelationEvents()
+        let previous = SourceNetworkDiagnostics.handler
+        SourceNetworkDiagnostics.handler = { event in
+            previous?(event)
+            guard event.originalURL == url else { return }
+            events.add(event)
+            print("[StoppedOrigin] request=\(event.requestID) role=\(event.role.rawValue) "
+                + "phase=\(event.phase.rawValue) status=\(String(describing: event.status)) "
+                + "urlError=\(String(describing: event.urlErrorCode)) bytes=\(event.bytes) "
+                + "elapsed_ms=\(event.elapsedMilliseconds) reused=\(String(describing: event.reusedConnection))")
+        }
+        defer { SourceNetworkDiagnostics.handler = previous }
         server.stop()
+        print("[StoppedOrigin] stop returned port=\(server.port) requests=\(server.requests.count)")
         let engine = try AetherEngine()
         defer { engine.stop() }
         var options = LoadOptions()
@@ -517,6 +530,12 @@ struct SourceFailureDiagnosticsTests {
             _ = try await engine.load(url: url, options: options)
             Issue.record("Closed source must fail")
         } catch {
+            let failure = error as NSError
+            print("[StoppedOrigin] thrown=\(failure.domain):\(failure.code) "
+                + "thrownURL=\(String(describing: SourceNetworkDiagnostics.urlErrorCode(error))) "
+                + "engineDomain=\(String(describing: engine.errorInfo?.underlyingDomain)) "
+                + "engineCode=\(String(describing: engine.errorInfo?.underlyingCode)) "
+                + "requests=\(server.requests.count) events=\(events.snapshot().count)")
             #expect(engine.errorInfo?.kind == .liveSourceUnavailable)
             #expect(engine.errorInfo?.underlyingDomain == NSURLErrorDomain)
             #expect(engine.errorInfo?.underlyingCode == NSURLErrorCannotConnectToHost)

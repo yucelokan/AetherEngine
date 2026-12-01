@@ -538,9 +538,59 @@ struct SourceFailureDiagnosticsTests {
                 + "requests=\(server.requests.count) events=\(events.snapshot().count)")
             #expect(engine.errorInfo?.kind == .liveSourceUnavailable)
             #expect(engine.errorInfo?.underlyingDomain == NSURLErrorDomain)
-            #expect(engine.errorInfo?.underlyingCode == NSURLErrorCannotConnectToHost)
+            let completions = events.snapshot().filter { $0.role == .persistentRead && $0.phase == .completed }
+            let terminal = try #require(completions.last)
+            let cause = try #require(terminal.urlErrorCode)
+            #expect(cause != NSURLErrorCancelled)
+            #expect(completions.allSatisfy { $0.status == nil && $0.bytes == 0 && $0.urlErrorCode != nil })
+            #expect(server.requests.isEmpty)
+            #expect(engine.errorInfo?.underlyingCode == cause)
         }
     }
+
+    /// Fixed transport input for the exact refused-connection contract. Only the test session installs this protocol.
+    private final class RefusedLiveSource: URLProtocol, @unchecked Sendable {
+        override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "refused.invalid" }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost)) }
+        override func stopLoading() {}
+    }
+
+    @MainActor
+    @Test("An explicitly refused live transport preserves CannotConnectToHost in the engine error", .timeLimit(.minutes(3)))
+    func liveConnectionFailureFromRefusedTransport() async throws {
+        let url = URL(string: "http://refused.invalid/live/test.ts")!
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [RefusedLiveSource.self]
+        let session = URLSession(configuration: configuration, delegate: EngineTLS.sessionDelegate, delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let reader = AVIOReader(url: url, isLive: true, probeRequestSession: session,
+                                backoffScale: 0, persistentRequestSession: session)
+        let (readResult, terminalCode) = try await withTaskCancellationHandler {
+            try await ProbeTestJob {
+                defer { reader.markClosed(); reader.close() }
+                try reader.open()
+                var byte: UInt8 = 0
+                let count = reader.read(into: &byte, size: 1)
+                return (count, reader.lastTransportFailureCode)
+            }.outcome().get()
+        } onCancel: {
+            reader.markClosed()
+        }
+        #expect(readResult == FFmpegErr.eio)
+        #expect(terminalCode == NSURLErrorCannotConnectToHost)
+
+        // A bodyless live read exhausts as EIO; FFmpeg has no URL cause in its open error.
+        // Exercise the same error publication boundary used by load when its probe fails.
+        let engine = try AetherEngine()
+        defer { engine.stop() }
+        engine.publishLoadFailure(DemuxerError.openFailed(code: readResult), isLiveStart: true,
+                                  transportFailureCode: terminalCode)
+        #expect(engine.errorInfo?.kind == .liveSourceUnavailable)
+        #expect(engine.errorInfo?.underlyingDomain == NSURLErrorDomain)
+        #expect(engine.errorInfo?.underlyingCode == NSURLErrorCannotConnectToHost)
+    }
+
     /// In-process ranged source: exercise the reader and real URLSession delegates without a server.
     private final class RangedSource: URLProtocol, @unchecked Sendable {
         override class func canInit(with request: URLRequest) -> Bool { true }

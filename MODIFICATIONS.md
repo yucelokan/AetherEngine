@@ -1,11 +1,25 @@
 # Fork provenance and modification history
 
-Updated: 2026-12-01. Integration base: upstream 7.78.0
+Updated: 2026-12-06. Integration base: upstream 7.78.0
 (`be269bb8ce92bd983bb9210636accbbc88060b70`, tag `7.78.0`). FFmpegBuild 3.19.3 (FFmpeg n8.1.3 and dav1d 1.5.5 unchanged).
 
-One change, not offered upstream yet. Otherwise the source matches 7.78.0 exactly, and this file and
+Two changes on top of 7.78.0. Otherwise the source matches 7.78.0 exactly, and this file and
 `COPYING.GPL3` are the only other additions. Fixes made here are generic and go upstream as pull
 requests.
+
+- Live HLS fMP4 (`EXT-X-MAP`, CMAF) segments through `HLSLiveIngestReader` (2026-12-06): the reader
+  writes the init section once and then the segments, names the `mp4` demuxer itself (the demuxer
+  prefers it to the `"mpegts"` hint), handles map `BYTERANGE`, AES-128 with an IV over the map, a
+  repeated map and fMP4 audio renditions, and ends the stream at a map whose bytes change so the live
+  reopen starts there. The `mp4` demuxer's sample index is dropped at each segment end
+  (`FragmentedLiveIndexTrim`). Upstream: offered as a pull request against `main` (link in the fork
+  PR). Files: `Sources/AetherEngine/IO/HLSIngest/{HLSLiveIngestReader,HLSPlaylist,HLSPlaylistTracker,
+  ByteFIFO,PackedAudioSegments,LiveIngestSourceInfo,HLSIngestError}.swift`,
+  `Sources/AetherEngine/Demuxer/{Demuxer,CustomIOReaderBridge,FragmentedLiveIndexTrim}.swift`,
+  `Sources/AetherEngine/IO/ProbeIOReader.swift`, `Sources/AetherEngine/Video/HLSVideoEngine+LiveReopen.swift`,
+  `Sources/AetherEngine/AetherEngine+Loading.swift` (comment), three test files and a fixture under
+  `Tests/AetherEngineTests/`, `docs/{formats,guide,api,architecture-native,cli,measurements,source-map}.md`,
+  `CHANGELOG.md`.
 
 - Auth challenge, `Retry-After` and proxy facts on source network events (2026-11-17):
   `SourceNetworkDiagnostics.Event` gains `authChallenge` (`absent`, `www` or `proxy`, for a 401, 403

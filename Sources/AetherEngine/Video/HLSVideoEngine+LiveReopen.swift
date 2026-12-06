@@ -1,4 +1,6 @@
 import Foundation
+import AetherLibavformat
+import AetherLibavcodec
 
 extension HLSVideoEngine {
 
@@ -1339,6 +1341,17 @@ extension HLSVideoEngine {
                     codec.width, codec.height)
         }
         guard let priorVideo, let nextVideo, priorVideo == nextVideo else { return false }
+        // fMP4 carries the parameter sets only in the init section, never in band, and the reopen keeps
+        // the saved ones. A live ingest reopen onto a changed init (the ingest ends its stream there)
+        // is a new layout unless the video configuration record is the same.
+        if customSourceReopenFactory != nil, previous.isFragmentedMP4Container || dem.isFragmentedMP4Container {
+            let priorRecord = previous.withStream(at: videoStreamIndex) { Self.videoConfigurationRecord($0) }
+            let nextRecord = dem.withStream(at: videoStreamIndex) { Self.videoConfigurationRecord($0) }
+            guard priorRecord == nextRecord else {
+                EngineLog.emit("[HLSVideoEngine] live reopen: fMP4 video configuration record changed", category: .session)
+                return false
+            }
+        }
         guard let audio = savedAudioConfig, sideAudioDemuxer == nil else { return true }
         let priorAudio = previous.withStream(at: audio.sourceStreamIndex) { stream in
             let codec = stream.pointee.codecpar.pointee
@@ -1352,6 +1365,13 @@ extension HLSVideoEngine {
         }
         guard let priorAudio, let nextAudio else { return false }
         return priorAudio == nextAudio
+    }
+
+    /// The stream's codec extradata (avcC / hvcC record) as bytes, empty when it has none.
+    nonisolated static func videoConfigurationRecord(_ stream: UnsafeMutablePointer<AVStream>) -> Data {
+        guard let codec = stream.pointee.codecpar, let extradata = codec.pointee.extradata,
+              codec.pointee.extradata_size > 0 else { return Data() }
+        return Data(bytes: extradata, count: Int(codec.pointee.extradata_size))
     }
 
     /// NSLock unavailable from async contexts; this synchronous helper wraps the check.

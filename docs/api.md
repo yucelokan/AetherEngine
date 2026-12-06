@@ -234,6 +234,7 @@ Left unsubscribed, a channel stops while the engine still reports a session. Fro
 - the engine's bounded recovery round cannot continue acquiring the source, for example after a changed track layout, or ordinary source loss that used up in-engine recovery
 - the stalled consumer asks for the source to be acquired again
 - verified replay cannot reach new media (by default; see [exhausted verified replay](#live-exhausted-verified-replay) for the opt-in alternative)
+- a live HLS ingest reaches an fMP4 init section (`EXT-X-MAP`) whose bytes changed and the session cannot continue in place: a changed video configuration, a demuxed audio rendition, or the software route ([formats.md › fMP4 segments](formats.md#fmp4-segments-ext-x-map))
 
 **What the engine tries first.** An interrupted exact replay first tries the bounded in-engine source reopen, when there is a URL or a fresh-reader factory. The reopen:
 
@@ -1602,13 +1603,15 @@ Hosts can supply other positive limits. Ordinary subtitle selection behaves as b
 | `liveResumeClamped`, `LiveResumeClamp` | A resume that found the playhead outside the window and moved it; see [a resume that had to move](#live-a-resume-that-had-to-move). |
 | `liveScrubThumbnail(atSessionSeconds:maxWidth:)` | Still on the live session axis, decoded from what the session already holds. A native session reads its DVR segment cache; a software session reads its DVR packet ring (#544). So a tuner channel the box decodes in software has a scrub preview too. |
 | `$playlistShiftSeconds` | Seconds the producer subtracted from source PTS. Published values already add it back; it is exposed for hosts pairing their own samples against AVPlayer's raw clock. |
-| `HLSLiveIngestReader(playlistURL:)`, `HLSLiveIngestReader(playlistURL:httpHeaders:diagnosticContext:)` | The ready-made `IOReader` for ingesting an upstream HLS playlist directly, with AES-128 clear-key and SSAI handling. See below. |
+| `HLSLiveIngestReader(playlistURL:)`, `HLSLiveIngestReader(playlistURL:httpHeaders:diagnosticContext:)` | The ready-made `IOReader` for ingesting an upstream HLS playlist directly (MPEG-TS or fMP4 segments), with AES-128 clear-key and SSAI handling. See below. |
 
 **`currentItemLiveEdgeTime`.** While AVPlayer's copy of the range lags behind the retained history, only resident media that has already played and is contiguous counts, never prefetched media.
 
 **Timestamp resets.** When the origin resets its timestamps on the native loopback path, `currentTime`, the seekable range, item placement and seek targets keep the session's initial timeline shift, so the displayed time stays continuous. `clock.sourceTime` stays the presented frame's source PTS for cue matching. So the two differ after a reset, on purpose.
 
 **`HLSLiveIngestReader`.** The headers go with the playlist, every segment and every AES key, because a tokenized IPTV origin checks them per request. Credential headers (`Authorization`, `Cookie`, `X-Emby-Token` and the like) go only to the playlist's own origin, never downgraded from https to http. A URI the playlist points at another host gets the other headers without them, the same rule a redirect follows. Unsupported shapes surface a typed `HLSIngestError`.
+
+The reader names its own demuxer (`resolveSegmentFormatHint()`: `"mpegts"`, `"aac"` for packed audio, or `"mp4"` for an `EXT-X-MAP` playlist), and that answer wins over the `formatHint` passed with it. So `.custom(reader, formatHint: "mpegts")` plays an fMP4 channel too. Details in [formats.md › fMP4 segments](formats.md#fmp4-segments-ext-x-map).
 
 ### DVR limits
 

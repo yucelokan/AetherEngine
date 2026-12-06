@@ -12,6 +12,16 @@ the public-API contract.
 
 ### Added
 
+- **Live HLS with fMP4 segments (`EXT-X-MAP`, CMAF) plays through the live ingest.** `HLSLiveIngestReader`
+  refused every such playlist with `unsupportedSegmentFormat` before asking for a segment, so a live
+  channel packaged as fMP4 failed at once and the host fell back to another player. Now the stream is the
+  init section followed by the segments, read by FFmpeg's `mp4` demuxer. The reader names that demuxer
+  itself, so the `"mpegts"` hint hosts pass needs no change. Map `BYTERANGE`, an AES-128 key with an IV over
+  the map, a repeated map and fMP4 audio renditions are handled. A map whose bytes change ends the stream
+  there for the live reopen; where the session cannot continue in place (a changed video configuration, a
+  demuxed audio rendition, the software route) it asks the host to retune, never `.ended`. The demuxer's
+  sample index is dropped at each segment end, so it does not grow with the session.
+
 - **Source network events carry the auth challenge, `Retry-After` and proxy facts of a response.** A playback
   407 was logged with no way to tell a proxy login from an origin refusal. `SourceNetworkDiagnostics.Event`
   now has `authChallenge` (`absent`, `www` or `proxy`, for a 401, 403 or 407), `authScheme` (the first token

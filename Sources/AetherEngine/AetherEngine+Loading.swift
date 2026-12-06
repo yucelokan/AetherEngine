@@ -982,7 +982,8 @@ extension AetherEngine {
         }
         let upstreamSelfReportedTargetDuration = liveIngest?.upstreamTargetDuration
         // #199: in-engine reopen transport for live ingest sessions. Only HLSLiveIngestReader main
-        // readers are reconstructible blind (immutable URL + headers, hint always "mpegts"); the
+        // readers are reconstructible blind (immutable URL + headers; the demuxer takes the fresh
+        // reader's own carriage, MPEG-TS or fMP4, over the "mpegts" hint); the
         // demuxed-audio shape is excluded because a reopen would also have to rebuild the side audio
         // demuxer over the fresh companion. Other custom readers (disc, SMB) have no transport and
         // keep the host-retune contract.
@@ -2263,6 +2264,15 @@ extension AetherEngine {
             host.liveDeliveryUnit = { [weak ingest] in
                 SoftwareLiveHoldback.deliveryUnit(segmentDuration: ingest?.upstreamSegmentDurationSeconds,
                                                   closedCadence: ingest?.closedLiveCadenceSeconds)
+            }
+            // The software route has no in-session reopen: a stream the ingest ended at a changed fMP4
+            // init section goes to the host as a retune, the same answer the native route gives when
+            // its reopen cannot continue, instead of a terminal `.ended`.
+            host.liveSourceEndedAtSeam = { [weak ingest] in ingest?.endedAtCarriageSeam ?? false }
+            host.onLiveSourceSeam = { [weak self] in
+                EngineLog.emit("[AetherEngine] software live source ended at a changed fMP4 init section; "
+                               + "publishing liveSourceReset to host", category: .engine)
+                self?.liveSourceReset.send()
             }
         }
         // #853: inverse telecine is the load's decision (it chose the display rate), never re-read from

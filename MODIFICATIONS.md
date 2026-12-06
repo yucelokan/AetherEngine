@@ -12,8 +12,9 @@ requests.
   prefers it to the `"mpegts"` hint), handles map `BYTERANGE`, AES-128 with an IV over the map, a
   repeated map and fMP4 audio renditions, and ends the stream at a map whose bytes change so the live
   reopen starts there. The `mp4` demuxer's sample index is dropped at each segment end
-  (`FragmentedLiveIndexTrim`). Upstream: offered as a pull request against `main` (link in the fork
-  PR). Files: `Sources/AetherEngine/IO/HLSIngest/{HLSLiveIngestReader,HLSPlaylist,HLSPlaylistTracker,
+  (`FragmentedLiveIndexTrim`). Upstream: offered as
+  [#1218](https://github.com/superuser404notfound/AetherEngine/pull/1218) (open; its branch also adapts
+  one upstream-only test that used an `EXT-X-MAP` playlist to force a terminal ingest). Files: `Sources/AetherEngine/IO/HLSIngest/{HLSLiveIngestReader,HLSPlaylist,HLSPlaylistTracker,
   ByteFIFO,PackedAudioSegments,LiveIngestSourceInfo,HLSIngestError}.swift`,
   `Sources/AetherEngine/Demuxer/{Demuxer,CustomIOReaderBridge,FragmentedLiveIndexTrim}.swift`,
   `Sources/AetherEngine/IO/ProbeIOReader.swift`, `Sources/AetherEngine/Video/HLSVideoEngine+LiveReopen.swift`,

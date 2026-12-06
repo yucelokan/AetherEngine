@@ -110,6 +110,9 @@ public final class HLSLiveIngestReader: IOReader, LiveIngestSourceInfo, Fragment
     /// Set when the ingest ended at a segment whose init section changed (or whose carriage did): the
     /// media sequence of that segment, where a fresh reader picks up. Guarded by `startLock`.
     private var _carriageSeamSequence: Int?
+    /// The join point a reader built for a seam hands on to the readers after it: the session's own,
+    /// not the one-off `.sequence` it started at. Nil uses `_joinPoint`. Guarded by `startLock`.
+    private var _reopenJoinPoint: HLSPlaylistTracker.JoinPoint?
 
     public var terminalError: HLSIngestError? {
         // Keep the public terminal-state contract; the engine consumes the original cause below.
@@ -201,15 +204,24 @@ public final class HLSLiveIngestReader: IOReader, LiveIngestSourceInfo, Fragment
 
     /// Blocks (bounded by `formatResolveTimeout`) until the first segment is classified. Classification happens before any FIFO byte, so the demuxer that opens immediately after reads from byte 0. Returns nil when the ingest went terminal or timed out.
     public func resolveSegmentFormatHint() -> String? {
+        resolveSegmentFormatHint(abortingWhen: { false })
+    }
+
+    /// The same wait, given up (returning nil) as soon as `shouldAbort` says so: it is checked at least
+    /// every `formatResolveAbortPoll`. A demuxer open waits here before it has a provider a close
+    /// could cancel, so this is how a close reaches it.
+    func resolveSegmentFormatHint(abortingWhen shouldAbort: () -> Bool) -> String? {
         startIfNeeded()
         let deadline = Date().addingTimeInterval(Self.formatResolveTimeout)
         formatCondition.lock()
-        while !formatResolved, Date() < deadline {
-            if !formatCondition.wait(until: deadline) { break }
+        while !formatResolved, Date() < deadline, !shouldAbort() {
+            _ = formatCondition.wait(until: min(deadline, Date().addingTimeInterval(Self.formatResolveAbortPoll)))
         }
         formatCondition.unlock()
         return startLock.withLock { _segmentFormatHint }
     }
+
+    static let formatResolveAbortPoll: TimeInterval = 0.05
 
     /// 30s: ingest's per-fetch timeouts (10s request / 30s resource, 3 attempts) keep healthy streams inside this; anything slower is dead and should fail fast to the server-muxed route.
     private static let formatResolveTimeout: TimeInterval = 30
@@ -282,11 +294,15 @@ public final class HLSLiveIngestReader: IOReader, LiveIngestSourceInfo, Fragment
         // AE#1090: a session behind the edge picks up where this reader stopped delivering. The bytes
         // still in the dead FIFO are lost either way, which is a few seconds at 1x pacing, against the
         // whole delay a live-edge rejoin would throw away.
-        let (point, resume, seam) = startLock.withLock { (_joinPoint, _nextUndeliveredSequence, _carriageSeamSequence) }
+        let (point, resume, seam) = startLock.withLock {
+            (_reopenJoinPoint ?? _joinPoint, _nextUndeliveredSequence, _carriageSeamSequence)
+        }
         if let seam {
             // The old stream ended at an init section change; the fresh one starts with the new init
-            // at that segment, so nothing between the two is lost.
+            // at that segment, so nothing between the two is lost. Later reopens keep the session's
+            // own join point (a live-edge session still rejoins at the edge).
             fresh.setJoinPoint(.sequence(seam))
+            fresh.startLock.withLock { fresh._reopenJoinPoint = point }
         } else if point != .liveEdge {
             fresh.setJoinPoint(resume.map { .sequence($0) } ?? point)
         }
@@ -608,13 +624,15 @@ public final class HLSLiveIngestReader: IOReader, LiveIngestSourceInfo, Fragment
             }
             return (segment, url)
         }
-        // The init sections this batch needs that the stream does not carry yet, in playlist order.
+        // The init sections this batch needs whose bytes are not in hand, in playlist order. Only the
+        // one the stream carries is; a batch can leave it and come back to it (X, Y with X's bytes, X).
         var pendingInits: [HLSInitSection] = []
         for item in resolved {
             guard let section = item.segment.initSection, section != streamInitSection?.section,
                   !pendingInits.contains(section) else { continue }
             pendingInits.append(section)
         }
+        let carried = streamInitSection
         let window = Self.segmentFetchConcurrency(
             budgetLimit: OriginRequestBudget.shared.limit(for: mediaURL))
         return try await withThrowingTaskGroup(of: (Int, Data).self) { group -> BatchOutcome in
@@ -623,6 +641,7 @@ public final class HLSLiveIngestReader: IOReader, LiveIngestSourceInfo, Fragment
             var ready: [Int: Data] = [:]
             // Init sections land under negative keys, -1 - their index in `pendingInits`.
             var initBytes: [HLSInitSection: Data] = [:]
+            if let carried { initBytes[carried.section] = carried.bytes }
 
             func isDue(_ index: Int) -> Bool {
                 guard let dueTimes else { return true }
@@ -660,8 +679,7 @@ public final class HLSLiveIngestReader: IOReader, LiveIngestSourceInfo, Fragment
                 }
                 while let head = ready[nextToCommit] {
                     let segment = resolved[nextToCommit].segment
-                    if !head.isEmpty, let section = segment.initSection, section != streamInitSection?.section,
-                       initBytes[section] == nil {
+                    if !head.isEmpty, let section = segment.initSection, initBytes[section] == nil {
                         break // its init section is still in flight
                     }
                     ready[nextToCommit] = nil
@@ -714,6 +732,13 @@ public final class HLSLiveIngestReader: IOReader, LiveIngestSourceInfo, Fragment
                 }
                 spawnDue()
             }
+            // Every segment and init section was spawned, so a drained group with segments left would
+            // be a bookkeeping fault; fail loudly rather than report the batch as delivered.
+            guard nextToCommit == resolved.count else {
+                EngineLog.emit("[HLSIngest] batch ended with \(resolved.count - nextToCommit) segment(s) not delivered",
+                               category: .engine)
+                throw HLSIngestError.ingestStalled
+            }
             return .committed
         }
     }
@@ -749,7 +774,9 @@ public final class HLSLiveIngestReader: IOReader, LiveIngestSourceInfo, Fragment
         if LiveSegmentFormat.isFragmentedMP4(fetched) { return fetched }
         if let crypt = section.crypt {
             guard crypt.iv.count == kCCBlockSizeAES128 else {
-                throw HLSIngestError.segmentDecryptFailed(reason: "encrypted init section without IV")
+                EngineLog.emit("[HLSIngest] EXT-X-MAP init section is encrypted and its key has no IV; failing fast for host fallback",
+                               category: .engine)
+                throw HLSIngestError.encryptedNotSupported
             }
             let clear = try await decryptSegment(fetched, crypt: crypt, against: mediaURL)
             if LiveSegmentFormat.isFragmentedMP4(clear) { return clear }

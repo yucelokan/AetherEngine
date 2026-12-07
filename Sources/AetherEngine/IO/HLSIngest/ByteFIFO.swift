@@ -121,6 +121,10 @@ final class ByteFIFO: @unchecked Sendable {
     func cancel() {
         condition.lock()
         cancelled = true
+        queue.removeAll()
+        chunkEndsSegment.removeAll()
+        headOffset = 0
+        pendingCount = 0
         condition.broadcast()
         condition.unlock()
     }

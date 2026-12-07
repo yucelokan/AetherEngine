@@ -1,6 +1,6 @@
 # Fork provenance and modification history
 
-Updated: 2026-12-06. Integration base: upstream 7.78.0
+Updated: 2026-12-07. Integration base: upstream 7.78.0
 (`be269bb8ce92bd983bb9210636accbbc88060b70`, tag `7.78.0`). FFmpegBuild 3.19.3 (FFmpeg n8.1.3 and dav1d 1.5.5 unchanged).
 
 Two changes on top of 7.78.0. Otherwise the source matches 7.78.0 exactly, and this file and
@@ -12,9 +12,16 @@ requests.
   prefers it to the `"mpegts"` hint), handles map `BYTERANGE`, AES-128 with an IV over the map, a
   repeated map and fMP4 audio renditions, and ends the stream at a map whose bytes change so the live
   reopen starts there. The `mp4` demuxer's sample index is dropped at each segment end
-  (`FragmentedLiveIndexTrim`). Upstream: offered as
-  [#1218](https://github.com/superuser404notfound/AetherEngine/pull/1218) (open; its branch also adapts
-  one upstream-only test that used an `EXT-X-MAP` playlist to force a terminal ingest). Files: `Sources/AetherEngine/IO/HLSIngest/{HLSLiveIngestReader,HLSPlaylist,HLSPlaylistTracker,
+  (`FragmentedLiveIndexTrim`). Upstream: merged as
+  [#1218](https://github.com/superuser404notfound/AetherEngine/pull/1218) (`aebcbb06`, 2026-12-07; its
+  branch also adapts one upstream-only test that used an `EXT-X-MAP` playlist to force a terminal ingest).
+  The maintainer's review fixes `e28033ad` are carried here too (2026-12-07): a later init section that
+  fails ends the stream at its segment instead of the ingest, a seam reader that dies first keeps the
+  seam, the fMP4 reopen compares the audio config, a malformed `EXT-X-MAP` fails only the live ingest
+  (not the shared playlist parse), and `ByteFIFO.cancel()` clears its queue with the segment-end flags.
+  Ported onto the 7.78.0 base: upstream's `audioSignature` helper and later `cancel()` are not here, so
+  the reopen keeps the inline audio tuple and `cancel()` takes upstream's final form. Both go with the
+  next upstream integration. Files: `Sources/AetherEngine/IO/HLSIngest/{HLSLiveIngestReader,HLSPlaylist,HLSPlaylistTracker,
   ByteFIFO,PackedAudioSegments,LiveIngestSourceInfo,HLSIngestError}.swift`,
   `Sources/AetherEngine/Demuxer/{Demuxer,CustomIOReaderBridge,FragmentedLiveIndexTrim}.swift`,
   `Sources/AetherEngine/IO/ProbeIOReader.swift`, `Sources/AetherEngine/Video/HLSVideoEngine+LiveReopen.swift`,
